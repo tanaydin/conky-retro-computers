@@ -13,7 +13,7 @@ local scale = math.max(0.65, math.min(2.5, screen_height() / BASE_HEIGHT))
 local function px(n) return math.floor(n * scale + 0.5) end
 
 -- themes with their own renderer; all others are drawn by lib/retro8.lua
-local STANDALONE = { amiga = true, c64 = true }
+local STANDALONE = { c64 = true, amiga = true }
 
 return function(dir, theme)
     dofile(dir .. 'settings.lua')

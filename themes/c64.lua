@@ -395,7 +395,7 @@ local function disk_card()
     end
 end
 
--- yalnızca ~/kernel/build.sh çalışırken görünür; kenarlıkta da çizgiler akar
+-- yalnızca çekirdek derlenirken görünür (settings.lua -> kernel_dir); kenarlıkta da çizgiler akar
 local function kernel_card()
     if conky_kbon() ~= 1 then return nil end
     return 62, function(y)
@@ -403,7 +403,7 @@ local function kernel_card()
         local paused = conky_kbstate():find('paused') ~= nil
         put('LOAD"LINUX ' .. conky_kbver() .. '",1,1', 0, y, COL.lgrey)
         put(paused and 'PAUSED' or 'LOADING', 0, y + ROW, COL.white)
-        put(conky_kbobj() .. '  ' .. pct .. '%  ' .. conky_kbelapsed(), COLS, y + ROW, COL.white, 'r')
+        put(conky_kbobj() .. '  ' .. conky_kbpcttext() .. '  ' .. conky_kbelapsed(), COLS, y + ROW, COL.white, 'r')
         bar(0, y + 2 * ROW, COLS, pct, COL.lgreen)
     end
 end

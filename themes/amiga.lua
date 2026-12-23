@@ -107,10 +107,28 @@ local function level(v, warn, crit, normal)
 end
 
 ---------------------------------------------------------------------------
--- Karakter seti: 8x8, her satır iki onaltılık rakam (Topaz benzeri)
+-- Karakter setleri, her satır iki onaltılık rakam (Topaz benzeri).
+-- BIG: 8x8 (büyük saat); TEXT: aynı biçimlerin 8x14 yumuşatılmış hali (metin)
 ---------------------------------------------------------------------------
-local FONT = {}
-for ch, rows in ([[
+local function load_font(src)
+    local font = { [32] = {} }
+    for ch, rows in src:gmatch('(%S+)%s+(%x+)') do
+        local g = {}
+        for i = 1, #rows // 2 do
+            local bits, runs, start = tonumber(rows:sub(i * 2 - 1, i * 2), 16), {}, nil
+            for col = 0, 8 do      -- yan yana pikselleri tek parçada birleştir: { başlangıç, uzunluk }
+                local on = col < 8 and bits // 2 ^ (7 - col) % 2 == 1
+                if on and not start then start = col end
+                if not on and start then runs[#runs + 1] = { start, col - start } start = nil end
+            end
+            g[i] = runs
+        end
+        font[utf8.codepoint(ch)] = g
+    end
+    return font
+end
+
+local BIG = load_font([[
 A 183C667E666666  B 7C66667C66667C  C 3C66606060663C  D 786C6666666C78  E 7E60607860607E
 F 7E606078606060  G 3C66606E66663C  H 6666667E666666  I 3C18181818183C  J 1E0C0C0C0C6C38
 K 666C7870786C66  L 6060606060607E  M 63777F6B636363  N 66767E7E6E6666  O 3C66666666663C
@@ -130,20 +148,41 @@ k 6060666C786C66  l 3818181818183C  m 0000767F6B6B63  n 00007C66666666  o 00003C
 p 00007C66667C6060  q 00003E66663E0606  r 00007C66606060  s 00003E603C067C  t 30307C3030361C
 u 0000666666663E  v 00006666663C18  w 0000636B6B7F36  x 0000663C183C66  y 00006666663E063C
 z 00007E0C18307E  | 1818181818181818
-]]):gmatch('(%S+)%s+(%x+)') do
-    local g = {}
-    for i = 1, #rows // 2 do
-        local bits, runs, start = tonumber(rows:sub(i * 2 - 1, i * 2), 16), {}, nil
-        for col = 0, 8 do      -- yan yana pikselleri tek parçada birleştir: { başlangıç, uzunluk }
-            local on = col < 8 and bits // 2 ^ (7 - col) % 2 == 1
-            if on and not start then start = col end
-            if not on and start then runs[#runs + 1] = { start, col - start } start = nil end
-        end
-        g[i] = runs
-    end
-    FONT[utf8.codepoint(ch)] = g
-end
-FONT[32] = { {}, {}, {}, {}, {}, {}, {} }
+]])
+
+local TEXT = load_font([[
+A 183C3C666666667E7E6666666666  B 7C7E666666667C7C666666667E7C  C 3C7E666660606060606066667E3C
+D 787C6E66666666666666666E7C78  E 7E7E606060607878606060607E7E  F 7E7E606060607878606060606060
+G 3C7E66666060606E6E6666667E3C  H 6666666666667E7E666666666666  I 3C3C181818181818181818183C3C
+J 1E1E0C0C0C0C0C0C0C0C6C6C7C38  K 6666666C6C787070786C6C666666  L 6060606060606060606060607E7E
+M 636377777F7F6B6B636363636363  N 66667676767E6E6E6E6666666666  O 3C7E666666666666666666667E3C
+P 7C7E666666667E7C606060606060  Q 3C7E6666666666666666667E3C0E  R 7C7E666666667E7C786C6C666666
+S 3C7E666660707C3E0E0666667E3C  T 7E7E181818181818181818181818  U 6666666666666666666666667E3C
+V 6666666666666666663C3C3C1818  W 6363636363636B6B7F7F77776363  X 6666663C3C181818183C3C666666
+Y 66666666663C3C18181818181818  Z 7E7E06060C0C1818303060607E7E  0 3C7E66666E6E7E7E767666667E3C
+1 1818383878181818181818187E7E  2 3C7E666606060C18303060607E7E  3 3C7E666606061C1C060666667E3C
+4 060E0E1E1E363666667F7F060606  5 7E7E6060607C7E06060666667E3C  6 3C7E666060607C7E666666667E3C
+7 7E7E6606060C0C18181818181818  8 3C7E6666667E3C7E666666667E3C  9 3C7E666666667E3E060606667E3C
+. 0000000000000000000000181818  , 0000000000000000000018181830  : 0000001818180000001818180000
+/ 03030606060C0C18183030306060  - 0000000000007E7E000000000000  + 0000001818187E7E181818000000
+% 6266660C0C0C1818303030666646  ° 1C3636361C000000000000000000  _ 000000000000000000000000FFFF
+( 0C1C183030303030303030181C0C  ) 3038180C0C0C0C0C0C0C0C183830  ! 1818181818181818180000181818
+? 3C7E666606060C18181800181818  > 607030181C0C06060C1C18307060  < 060E0C18383060603038180C0E06
+~ 0000000000327E7E4C0000000000  # 3636367F7F363636367F7F363636  * 00000066663CFFFF3C6666000000
+@ 3C7E66666E6E6E6E6E6060627E3C  = 000000007E7E00007E7E00000000  ' 0C0C181830000000000000000000
+" 6666666666000000000000000000  [ 3C3C303030303030303030303C3C  ] 3C3C0C0C0C0C0C0C0C0C0C0C3C3C
+… 0000000000000000000000DBDBDB  ↓ 18181818181818187E7E3C3C1818  ↑ 18183C3C7E7E1818181818181818
+· 0000000000183C3C180000000000  & 3C7E66663C38387C6F6666667F3B  a 000000003C3E06063E7E66667E3E
+b 606060607C7E6666666666667E7C  c 000000003C7E6660606060667E3C  d 060606063E7E6666666666667E3E
+e 000000003C7E66667E7E60627E3C  f 1C3E363078783030303030303030  g 000000003E7E666666667E3E06067E3C
+h 606060607C7E6666666666666666  i 1818180038381818181818183C3C  j 0C0C0C001C1C0C0C0C0C0C0C0C0C7C78
+k 6060606066666C6C78786C6C6666  l 3838181818181818181818183C3C  m 00000000767F7F6B6B6B6B6B6363
+n 000000007C7E6666666666666666  o 000000003C7E6666666666667E3C  p 000000007C7E666666667E7C60606060
+q 000000003E7E666666667E3E06060606  r 000000006C7E7666606060606060  s 000000003E7E60703C0E06067E7C
+t 303030307C7C3030303030303E1C  u 0000000066666666666666667E3E  v 000000006666666666663C3C1818
+w 000000006363636B6B6B7F7F3636  x 0000000066663C3C18183C3C6666  y 000000006666666666667E3E06067E3C
+z 000000007E7E0C0C181830307E7E  | 18181818181818181818181818181818
+]])
 
 ---------------------------------------------------------------------------
 -- Çizim yardımcıları
@@ -159,14 +198,15 @@ local function rect(x, y, w, h, c, a)
     cairo_fill(cr)
 end
 
--- y: yazının üst kenarı; px, py: piksel boyu (varsayılan 1x2, Amiga'nın dik pikselleri)
+-- y: yazının üst kenarı; px, py verilirse büyük piksellerle BIG, yoksa TEXT kullanılır
 local function draw_text(s, x, y, c, px, py)
     s = tostring(s)
     if not utf8.len(s) then s = s:gsub('[\128-\255]', '?') end
-    px, py = px or 1, py or 2
+    local font = px and BIG or TEXT
+    px, py = px or 1, py or 1
     cairo_new_path(cr)
     for _, cp in utf8.codes(s) do
-        for row, runs in ipairs(FONT[cp] or FONT[63]) do
+        for row, runs in ipairs(font[cp] or font[63]) do
             for _, r in ipairs(runs) do
                 cairo_rectangle(cr, x + r[1] * px, y + (row - 1) * py, r[2] * px, py)
             end
@@ -356,7 +396,7 @@ local function clock_card()
         rect(x - 8, top + 18, 228, 92, COL.grey)
         draw_text(var('time %H:%M'), x + 2, top + 26, COL.white, 5, 6)
         draw_text(var('time %H:%M'), x, top + 24, COL.black, 5, 6)
-        draw_text(var('time %S'), x + 194, top + 52, COL.blue, 1, 2)
+        draw_text(var('time %S'), x + 200, top + 52, COL.blue)
         draw_text(var('time %d-%b-%Y'), x, top + 74, COL.black)
         local up = 'up ' .. var('uptime_short')
         draw_text(up, x + 212 - #up * CH, top + 74, COL.black)
@@ -452,14 +492,14 @@ local function disk_card()
     end
 end
 
--- yalnızca ~/kernel/build.sh çalışırken görünür
+-- yalnızca çekirdek derlenirken görünür (settings.lua -> kernel_dir)
 local function kernel_card()
     if conky_kbon() ~= 1 then return nil end
     return 62, function(y)
         local pct = conky_kbpct()
         window(y, 62, 'Installing Linux ' .. conky_kbver(), conky_kbelapsed())
         put((conky_kbstate():gsub('%${[^}]*}', '')), 0, y + 23)
-        put(conky_kbobj() .. ' objects  ' .. pct .. '%', COLS, y + 23, COL.white, 'r')
+        put(conky_kbobj() .. ' objects  ' .. conky_kbpcttext(), COLS, y + 23, COL.white, 'r')
         gauge(0, y + 42, COLS, pct, COL.orange)
     end
 end

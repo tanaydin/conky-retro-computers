@@ -98,7 +98,9 @@ local function level(v, warn, crit, normal)
 end
 
 ---------------------------------------------------------------------------
--- Yazı tipleri: her satır iki onaltılık rakam. thick 8x8, thin 5x7 (6 hücre)
+-- Yazı tipleri: her satır iki onaltılık rakam. thick 8x8, thin 5x7 (6 hücre).
+-- Bunlar büyük saat gibi iri pikselli yazılar içindir; metin için `fine` kullanılır:
+-- thick için aşağıdaki 8x14 set, thin için iki katına çıkarılıp yumuşatılmış hali.
 ---------------------------------------------------------------------------
 local FONTS = {
     thick = { bits = 8, cell = 8, px = 1, src = [[
@@ -144,22 +146,94 @@ u 0000111111130D  v 00001111110A04  w 0000111115150A  x 0000110A040A11  y 000011
 z 00001F0204081F  " 0A0A0A00000000  | 04040404040404
 ]] },
 }
-for _, font in pairs(FONTS) do
-    for ch, rows in font.src:gmatch('(%S+)%s+(%x+)') do
-        local g = {}
-        for i = 1, #rows // 2 do
-            local bits, runs, start = tonumber(rows:sub(i * 2 - 1, i * 2), 16), {}, nil
-            for col = 0, font.bits do      -- yan yana pikselleri birleştir: { başlangıç, uzunluk }
-                local on = col < font.bits and bits // 2 ^ (font.bits - 1 - col) % 2 == 1
-                if on and not start then start = col end
-                if not on and start then runs[#runs + 1] = { start, col - start } start = nil end
-            end
-            g[i] = runs
+local THICK_FINE = [[
+A 183C3C666666667E7E6666666666  B 7C7E666666667C7C666666667E7C  C 3C7E666660606060606066667E3C
+D 787C6E66666666666666666E7C78  E 7E7E606060607878606060607E7E  F 7E7E606060607878606060606060
+G 3C7E66666060606E6E6666667E3C  H 6666666666667E7E666666666666  I 3C3C181818181818181818183C3C
+J 1E1E0C0C0C0C0C0C0C0C6C6C7C38  K 6666666C6C787070786C6C666666  L 6060606060606060606060607E7E
+M 636377777F7F6B6B636363636363  N 66667676767E6E6E6E6666666666  O 3C7E666666666666666666667E3C
+P 7C7E666666667E7C606060606060  Q 3C7E6666666666666666667E3C0E  R 7C7E666666667E7C786C6C666666
+S 3C7E666660707C3E0E0666667E3C  T 7E7E181818181818181818181818  U 6666666666666666666666667E3C
+V 6666666666666666663C3C3C1818  W 6363636363636B6B7F7F77776363  X 6666663C3C181818183C3C666666
+Y 66666666663C3C18181818181818  Z 7E7E06060C0C1818303060607E7E  0 3C7E66666E6E7E7E767666667E3C
+1 1818383878181818181818187E7E  2 3C7E666606060C18303060607E7E  3 3C7E666606061C1C060666667E3C
+4 060E0E1E1E363666667F7F060606  5 7E7E6060607C7E06060666667E3C  6 3C7E666060607C7E666666667E3C
+7 7E7E6606060C0C18181818181818  8 3C7E6666667E3C7E666666667E3C  9 3C7E666666667E3E060606667E3C
+. 0000000000000000000000181818  , 0000000000000000000018181830  : 0000001818180000001818180000
+/ 03030606060C0C18183030306060  - 0000000000007E7E000000000000  + 0000001818187E7E181818000000
+% 6266660C0C0C1818303030666646  ° 1C3636361C000000000000000000  _ 000000000000000000000000FFFF
+( 0C1C183030303030303030181C0C  ) 3038180C0C0C0C0C0C0C0C183830  ! 1818181818181818180000181818
+? 3C7E666606060C18181800181818  > 607030181C0C06060C1C18307060  < 060E0C18383060603038180C0E06
+~ 0000000000327E7E4C0000000000  # 3636367F7F363636367F7F363636  * 00000066663CFFFF3C6666000000
+@ 3C7E66666E6E6E6E6E6060627E3C  = 000000007E7E00007E7E00000000  ' 0C0C181830000000000000000000
+" 6666666666000000000000000000  [ 3C3C303030303030303030303C3C  ] 3C3C0C0C0C0C0C0C0C0C0C0C3C3C
+… 0000000000000000000000DBDBDB  ↓ 18181818181818187E7E3C3C1818  ↑ 18183C3C7E7E1818181818181818
+· 0000000000183C3C180000000000  & 3C7E66663C38387C6F6666667F3B  a 000000003C3E06063E7E66667E3E
+b 606060607C7E6666666666667E7C  c 000000003C7E6660606060667E3C  d 060606063E7E6666666666667E3E
+e 000000003C7E66667E7E60627E3C  f 1C3E363078783030303030303030  g 000000003E7E666666667E3E06067E3C
+h 606060607C7E6666666666666666  i 1818180038381818181818183C3C  j 0C0C0C001C1C0C0C0C0C0C0C0C0C7C78
+k 6060606066666C6C78786C6C6666  l 3838181818181818181818183C3C  m 00000000767F7F6B6B6B6B6B6363
+n 000000007C7E6666666666666666  o 000000003C7E6666666666667E3C  p 000000007C7E666666667E7C60606060
+q 000000003E7E666666667E3E06060606  r 000000006C7E7666606060606060  s 000000003E7E60703C0E06067E7C
+t 303030307C7C3030303030303E1C  u 0000000066666666666666667E3E  v 000000006666666666663C3C1818
+w 000000006363636B6B6B7F7F3636  x 0000000066663C3C18183C3C6666  y 000000006666666666667E3E06067E3C
+z 000000007E7E0C0C181830307E7E  | 18181818181818181818181818181818
+]]
+
+-- bitleri satır satır parçalara çevirir: { başlangıç, uzunluk }
+local function to_runs(rows, bits)
+    local g = {}
+    for i, v in ipairs(rows) do
+        local runs, start = {}, nil
+        for col = 0, bits do
+            local on = col < bits and v[col]
+            if on and not start then start = col end
+            if not on and start then runs[#runs + 1] = { start, col - start } start = nil end
         end
-        font[utf8.codepoint(ch)] = g
+        g[i] = runs
     end
-    font[32] = { {} }
+    return g
 end
+
+-- iki katına çıkarır ve basamaklı çaprazların arasını doldurur. Köşesi dolu
+-- dönüşlere dokunmaz; yoksa D harfi O'ya, B harfi 8'e benzer.
+local function smooth(rows, bits)
+    local out = {}
+    local function at(i, col) return rows[i] and rows[i][col] or false end
+    for i = 1, #rows do
+        for half = 0, 1 do
+            local row, dy = {}, half * 2 - 1
+            for col = 0, bits - 1 do
+                for side = 0, 1 do
+                    local dx = side * 2 - 1
+                    row[col * 2 + side] = at(i, col)
+                        or at(i + dy, col) and at(i, col + dx) and not at(i + dy, col + dx)
+                end
+            end
+            out[#out + 1] = row
+        end
+    end
+    return out
+end
+
+local function load_font(font, src, scaled)
+    for ch, hexes in src:gmatch('(%S+)%s+(%x+)') do
+        local rows = {}
+        for i = 1, #hexes // 2 do
+            local v, row = tonumber(hexes:sub(i * 2 - 1, i * 2), 16), {}
+            for col = 0, font.bits - 1 do row[col] = v // 2 ^ (font.bits - 1 - col) % 2 == 1 end
+            rows[i] = row
+        end
+        font[utf8.codepoint(ch)] = to_runs(rows, font.bits)
+        if scaled then scaled[utf8.codepoint(ch)] = to_runs(smooth(rows, font.bits), font.bits * 2) end
+    end
+    font[32] = {}
+end
+FONTS.thick.fine = { bits = 8, cell = 8 }
+FONTS.thin.fine = { cell = 12, [32] = {} }
+load_font(FONTS.thick, FONTS.thick.src)
+load_font(FONTS.thick.fine, THICK_FINE)
+load_font(FONTS.thin, FONTS.thin.src, FONTS.thin.fine)
 
 ---------------------------------------------------------------------------
 -- Çizim yardımcıları
@@ -192,11 +266,12 @@ local function clean(s)
 end
 
 -- o: { px, py, font = 'thin' | 'thick', gap = pikseller arası boşluk,
---      row = function(satır) -> renk }  (hepsi isteğe bağlı)
+--      row = function(satır) -> renk }  (hepsi isteğe bağlı; hiçbiri yoksa ince metin)
 local function draw_text(s, x, y, c, o)
     o = o or {}
     local font = FONTS[o.font or T.font]
     local px, py = o.px or font.px, o.py or 2
+    if not (o.px or o.py or o.gap or o.row) then font, px, py = font.fine, 1, 1 end      -- düz metin
     local gap = o.gap or 0
     s = clean(s)
     for pass = 1, o.row and 7 or 1 do      -- satır renkleri için satır satır çiz
@@ -381,7 +456,7 @@ local function disk_card()
     end
 end
 
--- yalnızca ~/kernel/build.sh çalışırken görünür
+-- yalnızca çekirdek derlenirken görünür (settings.lua -> kernel_dir)
 local function kernel_card()
     if conky_kbon() ~= 1 then return nil end
     return T.title_h + 44, function(y)
@@ -389,7 +464,7 @@ local function kernel_card()
         T.title(y, (T.names.kernel or 'Loading') .. ' ' .. conky_kbver(), conky_kbelapsed(), 4)
         local ly = y + T.title_h + 2
         put((conky_kbstate():gsub('%${[^}]*}', '')), 0, ly)
-        put(conky_kbobj() .. ' ' .. pct .. '%', T.cols, ly, T.text, 'r')
+        put(conky_kbobj() .. ' ' .. conky_kbpcttext(), T.cols, ly, T.text, 'r')
         bar(0, ly + ROW, T.cols, pct, T.bars.cpu)
     end
 end

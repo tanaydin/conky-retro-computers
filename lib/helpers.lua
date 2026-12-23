@@ -1,5 +1,5 @@
 -- Data helpers shared by all themes (formatting, external drives, network
--- rates, optional kernel build status).
+-- rates, kernel build progress).
 
 ---------------------------------------------------------------------------
 -- Value formatting
@@ -163,85 +163,45 @@ function conky_extperc(i)
 end
 
 ---------------------------------------------------------------------------
--- Kernel build status (~/kernel/build-status.sh --once)
--- A build is in progress while ~/kernel/build-<version>.log keeps changing
--- (modified within KB_FRESH seconds; quiet ThinLTO linking fits in that).
--- A build paused by idle-build.sh (SIGSTOP) writes nothing, so it also counts
--- while a stopped ./build.sh process exists. Archived logs such as
--- build-7.3.7-interrupted.log are ignored. build-status.sh takes ~0.3 s (it
--- counts .o files), so it runs in the background and writes a cache file;
--- conky reads the previous result and never blocks.
+-- Kernel build progress, read from the newest build log in SETTINGS.kernel_dir
+-- by scripts/kernel-build.sh. kb is nil while nothing is being built.
 ---------------------------------------------------------------------------
-local KB_EVERY  = 5
-local KB_FRESH  = 180
-local KB_DIR    = os.getenv('HOME') .. '/kernel'
-local KB_SCRIPT = KB_DIR .. '/build-status.sh'
-local KB_CACHE  = (os.getenv('XDG_RUNTIME_DIR') or '/tmp') .. '/conky-kbuild.txt'
+local KB_EVERY = 5      -- seconds between checks
 local kb, kb_checked = nil, nil
 
--- newest build-<version>.log: version, seconds since last change
-local function kb_log()
-    local p = io.popen("stat -c '%Y %n' '" .. KB_DIR .. "'/build*.log 2>/dev/null; date +%s")
-    local out = p and p:read('*a') or ''
-    if p then p:close() end
-    local now = tonumber(out:match('(%d+)%s*$')) or os.time()
-    local ver, newest
-    for t, v in out:gmatch('(%d+) [^\n]*/build%-([%d%.]+)%.log\n') do
-        t = tonumber(t)
-        if not newest or t > newest then ver, newest = v, t end
-    end
-    if ver then return ver, now - newest end
-end
-
-local function kb_paused(ver)
-    local p = io.popen("for p in $(pgrep -f '[.]/build[.]sh " .. ver .. "'); do ps -o stat= -p $p; done 2>/dev/null")
-    local out = p and p:read('*a') or ''
-    if p then p:close() end
-    return out:match('^%s*T') ~= nil or out:match('\n%s*T') ~= nil
-end
+local function quote(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
 
 local function kb_update()
     local now = os.time()
-    if kb_checked and now - kb_checked < KB_EVERY then return end
+    if not SETTINGS.kernel_dir or kb_checked and now - kb_checked < KB_EVERY then return end
     kb_checked = now
-    local ver, age = kb_log()
-    if not ver or (age > KB_FRESH and not kb_paused(ver)) then kb = nil return end
-    -- refresh the cache in the background for the next round
-    os.execute("(timeout 10 '" .. KB_SCRIPT .. "' --once " .. ver .. " > '" .. KB_CACHE ..
-        ".tmp' 2>/dev/null && mv -f '" .. KB_CACHE .. ".tmp' '" .. KB_CACHE .. "') >/dev/null 2>&1 &")
-    local f = io.open(KB_CACHE)
-    local out = f and f:read('*a') or ''
-    if f then f:close() end
-    if out:match('Kernel build (%S+)') ~= ver .. '-kbl' then
-        kb = { ver = ver, state = 'STARTING', elapsed = '', n = 0, total = 0, pct = 0 }
-        return
-    end
-    local n, total, pct = out:match('Objects:%s*(%d+)%s*/%s*~?(%d+).-(%d+)%%')
-    local state = out:match('State%s*:%s*(%u[%u ]*%u)') or '?'
-    if out:match('Phase%s*:%s*linking') then state = 'LINKING' end
+    local p = io.popen(table.concat({ 'timeout 2', quote(SETTINGS.dir .. 'scripts/kernel-build.sh'),
+        quote(SETTINGS.kernel_dir), quote(SETTINGS.kernel_log or 'build*.log'),
+        quote(SETTINGS.kernel_objects or 0) }, ' ') .. ' 2>/dev/null')
+    local out = p and p:read('*l') or ''
+    if p then p:close() end
+    local ver, state, secs, n, total = out:match('^(.-)|(%a+)|(%d+)|(%d+)|(%d+)$')
+    if not ver then kb = nil return end
+    secs, n, total = tonumber(secs), tonumber(n), tonumber(total)
     kb = {
-        ver = ver,
-        state = state,
-        elapsed = out:match('Elapsed:%s*(%S+)') or '',
-        n = tonumber(n) or 0,
-        total = tonumber(total) or 0,
-        pct = tonumber(pct) or 0,
+        ver = ver, state = state, n = n, total = total,
+        elapsed = string.format('%d:%02d:%02d', secs // 3600, secs // 60 % 60, secs % 60),
+        pct = total > 0 and math.min(100, n * 100 // total) or 0,
     }
 end
 
 function conky_kbon() kb_update() return kb and 1 or 0 end
-function conky_kbver() kb_update() return kb and kb.ver or '' end
-function conky_kbelapsed() kb_update() return kb and kb.elapsed or '' end
-function conky_kbpct() kb_update() return kb and kb.pct or 0 end
-function conky_kbobj() kb_update() return kb and (kb.n .. '/' .. kb.total) or '' end
+function conky_kbver() return kb and kb.ver or '' end
+function conky_kbstate() return kb and kb.state or '' end      -- running, paused, linking
+function conky_kbelapsed() return kb and kb.elapsed or '' end
+function conky_kbpct() return kb and kb.pct or 0 end
 
--- ${lua_parse kbstate} -> colored state (paused = warn, running = accent)
-function conky_kbstate()
-    kb_update()
+-- "1234/5700" and "21%", or just "1234" and "" when the total is unknown
+function conky_kbobj()
     if not kb then return '' end
-    local role = (kb.state == 'PAUSED' and 'warn') or (kb.state == 'RUNNING' and 'accent') or 'text'
-    return '${lua_parse c ' .. role .. '}' .. kb.state:lower()
+    return kb.total > 0 and kb.n .. '/' .. kb.total or tostring(kb.n)
 end
+function conky_kbpcttext() return kb and kb.total > 0 and kb.pct .. '%' or '' end
 
 -- I/O rates from /proc/diskstats, per mounted partition. Several functions ask
 -- per update, so counters are re-read at most every IO_MIN seconds.

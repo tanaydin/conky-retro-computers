@@ -18,7 +18,8 @@ for pid in $(pgrep -u "$UID" -x conky); do
         pids+=("$pid"); active=${arg##*/}; active=${active%.conf}
     done 2>/dev/null <"/proc/$pid/cmdline"
 done
-themes=(); for f in "$dir"/*.conf; do themes+=("$(basename "$f" .conf)"); done
+themes=(c64)      # always listed first
+for f in "$dir"/*.conf; do t=$(basename "$f" .conf); [[ $t == c64 ]] || themes+=("$t"); done
 
 stop() {
     (( ${#pids[@]} )) || return 0
